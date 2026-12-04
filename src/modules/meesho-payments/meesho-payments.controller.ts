@@ -22,6 +22,7 @@ import {
 import { PaymentsSyncCountResolver } from './resolvers/payments-sync-count.resolver';
 import { SyncMeeshoPaymentsDto } from './dto/sync-meesho-payments.dto';
 import { SyncMeeshoPaymentDetailsDto } from './dto/sync-meesho-payment-details.dto';
+import { ReportSyncErrorDto } from './dto/report-sync-error.dto';
 
 @Controller('meesho-payments')
 @ApiTags('meesho-payments')
@@ -35,16 +36,21 @@ export class MeeshoPaymentsController {
     return this.paymentsService.getSyncState(user.userId);
   }
 
+  // `anchor=latest` (analytics, profitability and the list; the website sends it): a seller with no payout in the last
+  // 30 days gets periods ending on their newest one. Without it the period always ends today, as the extension expects.
+
   /** Seller payment/profit analytics for the website Finance dashboard - see getAnalytics for what's computed. */
   @Get('analytics')
   analytics(
     @Query('range') range: string | undefined,
+    @Query('anchor') anchor: string | undefined,
     @CurrentUser() user: User,
   ) {
     const days = range === '7' || range === '90' ? Number(range) : 30;
     return this.paymentsService.getAnalytics(
       user.userId,
       days as FinanceRangeDays,
+      anchor === 'latest',
     );
   }
 
@@ -52,12 +58,14 @@ export class MeeshoPaymentsController {
   @Get('profitability')
   profitability(
     @Query('range') range: string | undefined,
+    @Query('anchor') anchor: string | undefined,
     @CurrentUser() user: User,
   ) {
     const days = range === '7' || range === '90' ? Number(range) : 30;
     return this.paymentsService.getProfitability(
       user.userId,
       days as FinanceRangeDays,
+      anchor === 'latest',
     );
   }
 
@@ -68,7 +76,7 @@ export class MeeshoPaymentsController {
     return this.paymentsService.sync(user.userId, dto);
   }
 
-  /** Max and Rocket only: order lines of one payout. */
+  /** Plans with meesho.payments.details (Pro and above): order lines of one payout. */
   @Post('details/sync')
   @RequiresFeature(PAYMENT_DETAILS_FEATURE)
   syncDetails(
@@ -78,13 +86,24 @@ export class MeeshoPaymentsController {
     return this.paymentsService.syncDetails(user.userId, dto);
   }
 
+  /** The extension records a sync that failed, so we can see where sellers get stuck. Counts against no plan limit. */
+  @Post('sync-errors')
+  reportSyncError(@Body() dto: ReportSyncErrorDto, @CurrentUser() user: User) {
+    return this.paymentsService.reportSyncError(user.userId, dto);
+  }
+
   /** Payout rows for the Finance page's Payments table - one row per synced payment date. */
   @Get()
-  list(@Query('range') range: string | undefined, @CurrentUser() user: User) {
+  list(
+    @Query('range') range: string | undefined,
+    @Query('anchor') anchor: string | undefined,
+    @CurrentUser() user: User,
+  ) {
     const days = range === '7' || range === '90' ? Number(range) : 30;
     return this.paymentsService.listPayments(
       user.userId,
       days as FinanceRangeDays,
+      anchor === 'latest',
     );
   }
 

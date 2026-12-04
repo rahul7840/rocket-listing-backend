@@ -11,7 +11,15 @@ import {
   SyncMeeshoPaymentsDto,
 } from './dto/sync-meesho-payments.dto';
 import { SyncMeeshoPaymentDetailsDto } from './dto/sync-meesho-payment-details.dto';
+import { ReportSyncErrorDto } from './dto/report-sync-error.dto';
 import { countPaymentsSyncs } from './resolvers/payments-sync-count.resolver';
+import { payoutWindow, rangeStart, toDateOnly } from './payout-window';
+import {
+  CostLine,
+  OrderBucket,
+  costUnits,
+  isEnteredCost,
+} from './product-costing';
 
 /** plan_features keys - which plans get them, and the limits, live in that table (migration 20260919120000). */
 export const PAYMENTS_SYNC_FEATURE = 'meesho.payments.sync';
@@ -94,9 +102,17 @@ export interface PaymentDetailResponse {
   orderDetails: PaymentDetailOrderRow[];
 }
 
+export interface FinanceRange {
+  days: FinanceRangeDays;
+  from: string;
+  to: string;
+  /** True when nothing is that recent and these dates end on the newest synced payout - see payoutWindow. */
+  endsAtLatestPayout: boolean;
+}
+
 export interface FinanceAnalytics {
-  range: { days: FinanceRangeDays; from: string; to: string };
-  /** Which of 7/30/90 actually have at least one synced payment - the frontend should only offer these. */
+  range: FinanceRange;
+  /** Which of 7/30/90 have at least one payout to show - the frontend should only offer these. */
   availableRanges: FinanceRangeDays[];
   hasPayments: boolean;
   earnings: {
@@ -113,7 +129,7 @@ export interface FinanceAnalytics {
     lowest: { date: string; amount: number } | null;
   };
   orderOutcome: {
-    /** False when no order-level details have been synced for any payout in this range (Max/Rocket-only feature). */
+    /** False when no order-level details have been synced for any payout in this range (a paid-plan feature). */
     hasDetails: boolean;
     totalOrders: number;
     delivered: number;
@@ -156,7 +172,7 @@ export interface ProfitabilityOverview {
   profitMargin: number;
   /** Meesho deductions / gross revenue * 100. */
   meeshoCostPercent: number;
-  /** Estimated cost exposure (product + packaging + other) tied to RTO/Return order lines. */
+  /** Packaging and other costs spent on orders that came back (RTO/Return); their product cost is not lost. */
   returnLoss: number;
 }
 
@@ -188,7 +204,7 @@ export interface ProfitabilityInsight {
 }
 
 export interface ProfitabilityAnalytics {
-  range: { days: FinanceRangeDays; from: string; to: string };
+  range: FinanceRange;
   hasPayments: boolean;
   hasDetails: boolean;
   hasProductCosts: boolean;
@@ -212,7 +228,6 @@ export interface ProfitabilityAnalytics {
 }
 
 /** Order status is free-text scraped from Meesho's panel - no canonical enum exists, so this is a best-effort bucket. */
-type OrderBucket = 'delivered' | 'return' | 'rto' | 'other';
 function bucketOrderStatus(status: string | null): OrderBucket {
   const s = (status ?? '').toLowerCase();
   if (s.includes('rto')) return 'rto';
@@ -220,13 +235,6 @@ function bucketOrderStatus(status: string | null): OrderBucket {
   if (s.includes('return')) return 'return';
   return 'other';
 }
-
-const toDateOnly = (date: Date): string => date.toISOString().slice(0, 10);
-const rangeStart = (today: Date, days: number): string => {
-  const start = new Date(today);
-  start.setUTCDate(start.getUTCDate() - (days - 1));
-  return toDateOnly(start);
-};
 
 @Injectable()
 export class MeeshoPaymentsService {
@@ -432,6 +440,56 @@ export class MeeshoPaymentsService {
     return result;
   }
 
+  /** Keeps a failed sync in the sync log. Only successful rows count towards Free's one sync (countPaymentsSyncs). */
+  async reportSyncError(
+    userId: string,
+    dto: ReportSyncErrorDto,
+  ): Promise<{ recorded: true }> {
+    await this.syncLogModel.create({
+      userId,
+      kind: dto.kind,
+      paymentDate: dto.paymentDate ?? null,
+      status: 'error',
+      errorMessage: dto.message,
+    });
+    return { recorded: true };
+  }
+
+  /** Newest stored payment date up to `onOrBefore`; null when the user has none. */
+  private async latestPaymentDate(
+    userId: string,
+    onOrBefore: string,
+  ): Promise<string | null> {
+    const latest = await this.paymentModel.findOne({
+      where: { userId, paymentDate: { [Op.lte]: onOrBefore } },
+      attributes: ['paymentDate'],
+      order: [['paymentDate', 'DESC']],
+      raw: true,
+    });
+    return latest?.paymentDate ?? null;
+  }
+
+  /** The periods ending today that hold at least one payout. */
+  private async rangesEndingToday(
+    userId: string,
+    today: Date,
+  ): Promise<FinanceRangeDays[]> {
+    const counts = await Promise.all(
+      RANGE_CANDIDATES.map((days) =>
+        this.paymentModel.count({
+          where: {
+            userId,
+            paymentDate: {
+              [Op.gte]: rangeStart(today, days),
+              [Op.lte]: toDateOnly(today),
+            },
+          },
+        }),
+      ),
+    );
+    return RANGE_CANDIDATES.filter((_, i) => counts[i] > 0);
+  }
+
   private toListItem(payment: any, orderDetailsCount: number): PaymentListItem {
     return {
       meeshoPaymentId: payment.meeshoPaymentId,
@@ -451,10 +509,17 @@ export class MeeshoPaymentsService {
   async listPayments(
     userId: string,
     rangeDays: FinanceRangeDays,
+    anchorToLatest = false,
   ): Promise<PaymentListItem[]> {
     const today = new Date();
-    const toDate = toDateOnly(today);
-    const fromDate = rangeStart(today, rangeDays);
+    const latest = anchorToLatest
+      ? await this.latestPaymentDate(userId, toDateOnly(today))
+      : null;
+    const { from: fromDate, to: toDate } = payoutWindow(
+      today,
+      rangeDays,
+      latest,
+    );
 
     const payments = await this.paymentModel.findAll({
       where: { userId, paymentDate: { [Op.gte]: fromDate, [Op.lte]: toDate } },
@@ -527,28 +592,28 @@ export class MeeshoPaymentsService {
   async getAnalytics(
     userId: string,
     rangeDays: FinanceRangeDays,
+    anchorToLatest = false,
   ): Promise<FinanceAnalytics> {
     const today = new Date();
-    const toDate = toDateOnly(today);
+    const latest = anchorToLatest
+      ? await this.latestPaymentDate(userId, toDateOnly(today))
+      : null;
+    const {
+      from: fromDate,
+      to: toDate,
+      endsAtLatestPayout,
+    } = payoutWindow(today, rangeDays, latest);
+    const range = {
+      days: rangeDays,
+      from: fromDate,
+      to: toDate,
+      endsAtLatestPayout,
+    };
+    // Periods ending on the latest payout all contain it, so each has something to show.
+    const availableRanges = endsAtLatestPayout
+      ? [...RANGE_CANDIDATES]
+      : await this.rangesEndingToday(userId, today);
 
-    const rangeCounts = await Promise.all(
-      RANGE_CANDIDATES.map((days) =>
-        this.paymentModel.count({
-          where: {
-            userId,
-            paymentDate: {
-              [Op.gte]: rangeStart(today, days),
-              [Op.lte]: toDate,
-            },
-          },
-        }),
-      ),
-    );
-    const availableRanges = RANGE_CANDIDATES.filter(
-      (_, i) => rangeCounts[i] > 0,
-    );
-
-    const fromDate = rangeStart(today, rangeDays);
     const payments = await this.paymentModel.findAll({
       where: { userId, paymentDate: { [Op.gte]: fromDate, [Op.lte]: toDate } },
       order: [['paymentDate', 'ASC']],
@@ -557,7 +622,7 @@ export class MeeshoPaymentsService {
 
     if (payments.length === 0) {
       return {
-        range: { days: rangeDays, from: fromDate, to: toDate },
+        range,
         availableRanges,
         hasPayments: false,
         earnings: {
@@ -755,7 +820,7 @@ export class MeeshoPaymentsService {
       }));
 
     return {
-      range: { days: rangeDays, from: fromDate, to: toDate },
+      range,
       availableRanges,
       hasPayments: true,
       earnings: {
@@ -800,10 +865,23 @@ export class MeeshoPaymentsService {
   async getProfitability(
     userId: string,
     rangeDays: FinanceRangeDays,
+    anchorToLatest = false,
   ): Promise<ProfitabilityAnalytics> {
     const today = new Date();
-    const toDate = toDateOnly(today);
-    const fromDate = rangeStart(today, rangeDays);
+    const latest = anchorToLatest
+      ? await this.latestPaymentDate(userId, toDateOnly(today))
+      : null;
+    const {
+      from: fromDate,
+      to: toDate,
+      endsAtLatestPayout,
+    } = payoutWindow(today, rangeDays, latest);
+    const range = {
+      days: rangeDays,
+      from: fromDate,
+      to: toDate,
+      endsAtLatestPayout,
+    };
 
     const [payments, costs] = await Promise.all([
       this.paymentModel.findAll({
@@ -816,7 +894,7 @@ export class MeeshoPaymentsService {
       this.productCostsService.mapForUser(userId),
     ]);
 
-    const hasProductCosts = costs.size > 0;
+    const hasProductCosts = [...costs.values()].some(isEnteredCost);
     const emptyOverview: ProfitabilityOverview = {
       grossRevenue: 0,
       meeshoDeductions: 0,
@@ -832,7 +910,7 @@ export class MeeshoPaymentsService {
 
     if (payments.length === 0) {
       return {
-        range: { days: rangeDays, from: fromDate, to: toDate },
+        range,
         hasPayments: false,
         hasDetails: false,
         hasProductCosts,
@@ -880,6 +958,7 @@ export class MeeshoPaymentsService {
         delivered: number;
         returned: number;
         rto: number;
+        lines: CostLine[];
       }
     >();
 
@@ -901,8 +980,14 @@ export class MeeshoPaymentsService {
         delivered: 0,
         returned: 0,
         rto: 0,
+        lines: [],
       };
       entry.orders++;
+      entry.lines.push({
+        orderNo: row.orderNo as string,
+        subOrderNo: (row.subOrderNo as string | null) ?? '',
+        bucket,
+      });
       entry.revenue += Number(row.orderAmount ?? 0);
       entry.netRevenue += Number(row.netOrderAmount ?? 0);
       if (bucket === 'delivered') entry.delivered++;
@@ -920,13 +1005,17 @@ export class MeeshoPaymentsService {
     const productRows: ProductProfitabilityRow[] = [...bySku.entries()].map(
       ([sku, s]) => {
         const cost = costs.get(sku);
-        const hasCost = !!cost;
-        const unitCost = cost
-          ? round2(cost.productCost + cost.packagingCost + cost.otherCost)
+        const hasCost = isEnteredCost(cost);
+        // Goods that came back are not a product cost; their packaging and other costs are the loss.
+        const { shipped, cameBack } = costUnits(s.lines);
+        const lostPerReturn = cost
+          ? round2(cost.packagingCost + cost.otherCost)
           : 0;
-        const skuProductCost = round2((cost?.productCost ?? 0) * s.orders);
-        const skuPackagingCost = round2((cost?.packagingCost ?? 0) * s.orders);
-        const skuOtherCost = round2((cost?.otherCost ?? 0) * s.orders);
+        const skuProductCost = round2(
+          (cost?.productCost ?? 0) * (shipped - cameBack),
+        );
+        const skuPackagingCost = round2((cost?.packagingCost ?? 0) * shipped);
+        const skuOtherCost = round2((cost?.otherCost ?? 0) * shipped);
         const meeshoCost = round2(s.revenue - s.netRevenue);
         const estimatedProfit = round2(
           s.netRevenue - skuProductCost - skuPackagingCost - skuOtherCost,
@@ -936,7 +1025,7 @@ export class MeeshoPaymentsService {
         const badOrders = s.returned + s.rto;
         const returnRate =
           s.orders > 0 ? round2((badOrders / s.orders) * 100) : 0;
-        const estimatedLoss = round2(unitCost * badOrders);
+        const estimatedLoss = round2(lostPerReturn * cameBack);
 
         totalProductCost += skuProductCost;
         totalPackagingCost += skuPackagingCost;
@@ -1091,7 +1180,7 @@ export class MeeshoPaymentsService {
     }
 
     return {
-      range: { days: rangeDays, from: fromDate, to: toDate },
+      range,
       hasPayments: true,
       hasDetails,
       hasProductCosts,

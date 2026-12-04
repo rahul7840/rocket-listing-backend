@@ -5,10 +5,12 @@ import {
   ParseFilePipe,
   Post,
   UploadedFile,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { ImageVariantsService } from './image-variants.service';
 import { ImageVariantsResponse } from './dto/image-variants-response.dto';
 import {
@@ -27,6 +29,8 @@ const MAX_UPLOAD_SIZE_BYTES =
 
 @Controller('image-variants')
 @ApiTags('image-variants')
+// Each call takes an upload of up to 15 MB, resizes it several times and stores the copies: signed-in users only.
+@UseGuards(JwtAuthGuard)
 export class ImageVariantsController {
   constructor(private readonly imageVariantsService: ImageVariantsService) {}
 

@@ -10,7 +10,7 @@ const { randomUUID } = require('crypto');
  * who gets the feature - no code change or redeploy needed.
  *
  *  - meesho.payments.sync    (limit, daily): Pro, Max, Rocket - 1 per day.
- *  - meesho.payments.details (boolean):      Max, Rocket.
+ *  - meesho.payments.details (boolean):      Max, Rocket (Pro since 20261203100000).
  *
  * A plan with no row for a feature is denied by default (see
  * SubscriptionsService), so Free needs no entry. Idempotent on the

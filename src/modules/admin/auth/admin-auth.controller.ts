@@ -13,25 +13,27 @@ export class AdminAuthController {
 
   /** The only unauthenticated admin route: email/password login against admin_users. */
   @Post('login')
-  async login(@Body() dto: AdminLoginDto): Promise<{
-    accessToken: string;
-    admin: { adminUserId: string; email: string; name: string };
-  }> {
+  async login(
+    @Body() dto: AdminLoginDto,
+  ): Promise<{ accessToken: string; admin: AdminProfile }> {
     const admin = await this.adminAuthService.login(dto.email, dto.password);
     return {
       accessToken: this.adminAuthService.issueToken(admin),
-      admin: {
-        adminUserId: admin.adminUserId,
-        email: admin.email,
-        name: admin.name,
-      },
+      admin: toProfile(admin),
     };
   }
 
   @Get('me')
   @UseGuards(AdminJwtAuthGuard)
   @ApiBearerAuth()
-  me(@CurrentAdmin() admin: AdminUser): AdminUser {
-    return admin;
+  me(@CurrentAdmin() admin: AdminUser): AdminProfile {
+    return toProfile(admin);
   }
+}
+
+type AdminProfile = { adminUserId: string; email: string; name: string };
+
+/** What may leave the server about an admin: never the whole row, which holds the password hash. */
+function toProfile({ adminUserId, email, name }: AdminUser): AdminProfile {
+  return { adminUserId, email, name };
 }
