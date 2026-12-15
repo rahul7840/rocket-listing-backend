@@ -10,3 +10,8 @@ export const LISTING_REPORT_FEATURE = 'listing.report.pdf';
  * Max and Rocket unlimited, Free no row (denied). One use is counted per product opened (POST /supplier-details/use).
  */
 export const LISTING_SUPPLIER_FEATURE = 'supplier_detail.show';
+/**
+ * The extension's Listing Score card on the Meesho catalog form. A monthly limit counted per listing checked (checking
+ * the same listing again that month is free): Pro 20, Max and Rocket unlimited, Free no row (denied).
+ */
+export const LISTING_SCORE_FEATURE = 'listing.score';

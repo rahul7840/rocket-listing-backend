@@ -24,6 +24,7 @@ import { ListingsModule } from './modules/listings/listings.module';
 import { PaymentGatewayModule } from './modules/payment-gateway/payment-gateway.module';
 import { LearningModule } from './modules/learning/learning.module';
 import { SupplierDetailsModule } from './modules/supplier-details/supplier-details.module';
+import { ListingScoreModule } from './modules/listing-score/listing-score.module';
 import { AxtonModule } from './modules/axton/axton.module';
 
 @Module({
@@ -53,6 +54,7 @@ import { AxtonModule } from './modules/axton/axton.module';
     PaymentGatewayModule,
     LearningModule,
     SupplierDetailsModule,
+    ListingScoreModule,
     AxtonModule,
   ],
   controllers: [AppController],
