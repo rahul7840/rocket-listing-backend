@@ -8,10 +8,9 @@ export interface PriceOption {
 }
 
 /**
- * Purchasable plans. Mirrors rl-website's pricing page: Pro is Rs 99/month,
- * or Rs 79/month billed yearly (Rs 948). A monthly purchase lasts 30 days,
- * a yearly one 365. Max is "coming soon" on the site, so it is not listed
- * here yet - add a MAX entry to open it for sale.
+ * Purchasable plans. Mirrors rl-website's src/lib/plans.ts: Pro is Rs 99/month,
+ * or Rs 79/month billed yearly (Rs 948); Max is Rs 249/month, or Rs 199/month
+ * billed yearly (Rs 2,388). A monthly purchase lasts 30 days, a yearly one 365.
  */
 export const PLAN_PRICING: Record<
   string,
@@ -20,6 +19,10 @@ export const PLAN_PRICING: Record<
   PRO: {
     [BillingInterval.MONTHLY]: { amount: 99 * 100, days: 30 },
     [BillingInterval.YEARLY]: { amount: 79 * 12 * 100, days: 365 },
+  },
+  MAX: {
+    [BillingInterval.MONTHLY]: { amount: 249 * 100, days: 30 },
+    [BillingInterval.YEARLY]: { amount: 199 * 12 * 100, days: 365 },
   },
 };
 
