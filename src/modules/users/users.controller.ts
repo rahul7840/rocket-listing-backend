@@ -11,6 +11,7 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import { UsersService } from './users.service';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { MobileNumberDto } from './dto/mobile-number.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { User } from './models/user.model';
@@ -25,6 +26,12 @@ import { User } from './models/user.model';
 @UseGuards(JwtAuthGuard)
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
+
+  /** PATCH /users/me/mobile - the mobile number the extension asks for after sign-in. Returns the updated user. */
+  @Patch('me/mobile')
+  setMobileNumber(@Body() dto: MobileNumberDto, @CurrentUser() user: User) {
+    return this.usersService.setMobileNumber(user.userId, dto.mobileNumber);
+  }
 
   @Get(':id')
   findOne(@Param('id') id: string, @CurrentUser() user: User) {

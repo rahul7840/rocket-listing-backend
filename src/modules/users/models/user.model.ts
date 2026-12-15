@@ -25,7 +25,7 @@ export class User extends Model {
   @Column({ type: DataType.TEXT, allowNull: true })
   photoUrl: string | null;
 
-  /** Set from the Razorpay webhook when the user pays; null until then. */
+  /** "+91" and 10 digits: asked for in the extension after sign-in, else the Razorpay payer's number. */
   @Column({ type: DataType.STRING(20), allowNull: true, defaultValue: null })
   mobileNumber: string | null;
 

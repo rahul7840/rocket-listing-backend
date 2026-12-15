@@ -149,8 +149,9 @@ export class RazorpayWebhookService {
 
   /**
    * Stores the payer's mobile number (Razorpay `contact`) on the user who
-   * started the order. Best effort: a missing contact or a failed write must
-   * never block granting the plan the user paid for.
+   * started the order, unless the user already gave one (asked for after
+   * sign-in). Best effort: a missing contact or a failed write must never
+   * block granting the plan the user paid for.
    */
   private async saveMobileNumber(razorpayOrderId: string, contact?: string) {
     const mobileNumber = contact?.trim();
@@ -163,7 +164,7 @@ export class RazorpayWebhookService {
       if (!payment) return;
       await this.userModel.update(
         { mobileNumber: mobileNumber.slice(0, 20) },
-        { where: { userId: payment.userId } },
+        { where: { userId: payment.userId, mobileNumber: null } },
       );
     } catch (err) {
       this.logger.error(
