@@ -196,11 +196,14 @@ export class RazorpayWebhookService {
           }
           // Saved first, so the number is kept even if fulfilment fails.
           await this.saveMobileNumber(payment.order_id, payment.contact);
-          await this.payments.fulfill(
+          const paid = await this.payments.fulfill(
             payment.order_id,
             payment.id,
             payment.amount,
           );
+          if (paid) {
+            await this.autopay.stopForOtherPlan(paid.userId, paid.planCode);
+          }
         }
         break;
       case 'refund.processed': {

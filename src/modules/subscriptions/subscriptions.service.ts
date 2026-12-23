@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
 import {
   UserSubscription,
@@ -14,6 +14,14 @@ import {
 import { PlansService } from '../plans/plans.service';
 import { UsageService } from '../usage/usage.service';
 import { UsagePeriodType } from '../usage/models/usage-counter.model';
+import { TeamAccessService } from '../teams/team-access.service';
+import {
+  PLANS_NOT_BELOW_MEMBER_PLAN,
+  TEAM_ACTIVITY_FEATURES,
+  TEAM_MEMBER_PLAN,
+  TEAM_MEMBERS_FEATURE,
+} from '../teams/team.constants';
+import { TeamMember } from '../teams/models/team-member.model';
 import { EntitlementReason, EntitlementResult } from './entitlement.types';
 
 export interface AssignPlanOptions {
@@ -60,7 +68,10 @@ export class SubscriptionsService {
     private readonly subscriptionModel: typeof UserSubscription,
     private readonly plansService: PlansService,
     private readonly usageService: UsageService,
+    private readonly teamAccess: TeamAccessService,
   ) {}
+
+  private readonly logger = new Logger(SubscriptionsService.name);
 
   /**
    * The user's single current ACTIVE subscription row, if any. A paid
@@ -151,10 +162,48 @@ export class SubscriptionsService {
     return current.update({ currentPeriodEnd });
   }
 
-  /** The plan (with its features) behind the user's current active subscription, if any. */
+  /** The plan (with its features) the user has right now: their own, or Max through a team. */
   async getCurrentPlan(userId: string): Promise<Plan | null> {
+    return (await this.getEffectivePlan(userId)).plan;
+  }
+
+  /**
+   * The user's own plan, unless they are in the team of an owner whose plan includes teams and their own plan is
+   * below Max: then it is Max, and `viaTeam` is that membership. Worked out on every call and never stored, so it
+   * ends by itself when they leave, are removed, or the owner's plan lapses - and billing, which reads
+   * getCurrentSubscription, only ever sees what the user bought themselves.
+   */
+  async getEffectivePlan(userId: string): Promise<{
+    subscription: UserSubscription | null;
+    plan: Plan | null;
+    viaTeam: TeamMember | null;
+  }> {
     const subscription = await this.getCurrentSubscription(userId);
-    return subscription?.plan ?? null;
+    const own = { subscription, plan: subscription?.plan ?? null };
+    if (own.plan && PLANS_NOT_BELOW_MEMBER_PLAN.includes(own.plan.code)) {
+      return { ...own, viaTeam: null };
+    }
+
+    const membership = await this.teamAccess.findMembership(userId);
+    if (!membership) return { ...own, viaTeam: null };
+    const owner = await this.getCurrentSubscription(
+      membership.team.ownerUserId,
+    );
+    const teams = owner?.plan?.features?.find(
+      (f) => f.featureKey === TEAM_MEMBERS_FEATURE,
+    );
+    if (!teams || !(teams.isUnlimited || (teams.limitValue ?? 0) > 0)) {
+      return { ...own, viaTeam: null };
+    }
+    const plan = await this.plansService.findByCode(TEAM_MEMBER_PLAN);
+    return plan
+      ? { subscription, plan, viaTeam: membership }
+      : { ...own, viaTeam: null };
+  }
+
+  /** Seats taken in the user's own team, for the `team.members` limit on their plan page. */
+  countTeamSeatsUsed(userId: string): Promise<number> {
+    return this.teamAccess.countSeatsUsed(userId);
   }
 
   /** Full subscription history for a user, newest first. */
@@ -421,7 +470,12 @@ export class SubscriptionsService {
       feature.isUnlimited ||
       !feature.period
     ) {
+      await this.tallyTeamActivity(userId, featureKey);
       return;
+    }
+    // A daily limit is already counted per day below.
+    if (feature.period !== PlanFeaturePeriod.DAILY) {
+      await this.tallyTeamActivity(userId, featureKey);
     }
 
     const periodType = this.toUsagePeriodType(feature.period);
@@ -432,6 +486,27 @@ export class SubscriptionsService {
       periodType,
       periodKey,
     );
+  }
+
+  /** Counts a team member's work per day, for their team's owner. Never fails the member's own action. */
+  private async tallyTeamActivity(
+    userId: string,
+    featureKey: string,
+  ): Promise<void> {
+    if (!(featureKey in TEAM_ACTIVITY_FEATURES)) return;
+    try {
+      if (!(await this.teamAccess.isMember(userId))) return;
+      await this.usageService.incrementUsage(
+        userId,
+        featureKey,
+        UsagePeriodType.DAILY,
+        this.usageService.currentPeriodKey(UsagePeriodType.DAILY),
+      );
+    } catch (error) {
+      this.logger.warn(
+        `team activity not counted: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   private toUsagePeriodType(period: PlanFeaturePeriod): UsagePeriodType {

@@ -59,7 +59,7 @@ function build(opts: { current?: unknown; live?: any; row?: any } = {}) {
   const subscriptions: any = {
     getCurrentSubscription: jest.fn().mockResolvedValue(opts.current),
   };
-  const payments: any = { fulfill: jest.fn() };
+  const payments: any = { assertKeepsUltra: jest.fn(), fulfill: jest.fn() };
   const config: any = {
     getOrThrow: () => ({
       keyId: 'rzp_test_x',

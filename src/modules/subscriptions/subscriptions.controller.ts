@@ -3,6 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { User } from '../users/models/user.model';
+import { TEAM_MEMBERS_FEATURE } from '../teams/team.constants';
 import { SubscriptionsService } from './subscriptions.service';
 import { PlanFeatureValueType } from '../plans/models/plan-feature.model';
 
@@ -21,15 +22,13 @@ export class SubscriptionsController {
 
   @Get('me')
   async me(@CurrentUser() user: User) {
-    const subscription = await this.subscriptionsService.getCurrentSubscription(
-      user.userId,
-    );
+    const { subscription, plan, viaTeam } =
+      await this.subscriptionsService.getEffectivePlan(user.userId);
 
-    if (!subscription || !subscription.plan) {
-      return { plan: null, subscription: null, features: [] };
+    if (!subscription || !plan) {
+      return { plan: null, subscription: null, features: [], viaTeam: null };
     }
 
-    const plan = subscription.plan;
     const features = await Promise.all(
       (plan.features ?? []).map(async (feature) => {
         if (feature.valueType === PlanFeatureValueType.BOOLEAN) {
@@ -51,6 +50,14 @@ export class SubscriptionsController {
         const result = await this.subscriptionsService.checkLimit(
           user.userId,
           feature.featureKey,
+          feature.featureKey === TEAM_MEMBERS_FEATURE
+            ? {
+                currentCount:
+                  await this.subscriptionsService.countTeamSeatsUsed(
+                    user.userId,
+                  ),
+              }
+            : {},
         );
         return {
           featureKey: feature.featureKey,
@@ -71,14 +78,24 @@ export class SubscriptionsController {
         name: plan.name,
         description: plan.description,
       },
-      subscription: {
-        status: subscription.status,
-        startedAt: subscription.startedAt,
-        currentPeriodStart: subscription.currentPeriodStart,
-        currentPeriodEnd: subscription.currentPeriodEnd,
-        cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
-      },
+      // Through a team there is nothing of the user's own to renew, so no period end.
+      subscription: viaTeam
+        ? {
+            status: subscription.status,
+            startedAt: viaTeam.joinedAt,
+            currentPeriodStart: null,
+            currentPeriodEnd: null,
+            cancelAtPeriodEnd: false,
+          }
+        : {
+            status: subscription.status,
+            startedAt: subscription.startedAt,
+            currentPeriodStart: subscription.currentPeriodStart,
+            currentPeriodEnd: subscription.currentPeriodEnd,
+            cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+          },
       features,
+      viaTeam: viaTeam ? { teamName: viaTeam.team.name } : null,
     };
   }
 }

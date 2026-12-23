@@ -7,6 +7,7 @@ import {
   PlanFeatureValueType,
   PlanFeaturePeriod,
 } from '../plans/models/plan-feature.model';
+import { TeamAccessService } from '../teams/team-access.service';
 import { EntitlementReason } from './entitlement.types';
 
 function feature(overrides: Record<string, unknown> = {}) {
@@ -48,10 +49,16 @@ function makeService(options: {
     incrementUsage: jest.fn().mockResolvedValue(1),
   } as unknown as UsageService;
 
+  const teamAccess = {
+    findMembership: jest.fn().mockResolvedValue(null),
+    isMember: jest.fn().mockResolvedValue(false),
+  } as unknown as TeamAccessService;
+
   const service = new SubscriptionsService(
     subscriptionModel,
     plansService,
     usageService,
+    teamAccess,
   );
   return { service, usageService, subscriptionModel };
 }

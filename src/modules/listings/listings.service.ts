@@ -4,9 +4,10 @@ import { SubscriptionDeniedException } from '../subscriptions/exceptions/subscri
 import { EntitlementResult } from '../subscriptions/entitlement.types';
 import { UsageService } from '../usage/usage.service';
 import { UsagePeriodType } from '../usage/models/usage-counter.model';
+import { LISTING_FEATURE } from './listing.constants';
 
 /** Plan feature key for "listings filled with a template" (Free: 100 in total). */
-export const LISTING_FEATURE = 'listing.create';
+export { LISTING_FEATURE };
 
 const LIFETIME_KEY = 'lifetime';
 

@@ -10,7 +10,8 @@ export interface PriceOption {
 /**
  * Purchasable plans. Mirrors rl-website's src/lib/plans.ts: Pro is Rs 99/month,
  * or Rs 79/month billed yearly (Rs 948); Max is Rs 249/month, or Rs 199/month
- * billed yearly (Rs 2,388). A monthly purchase lasts 30 days, a yearly one 365.
+ * billed yearly (Rs 2,388); Ultra (code ROCKET) is Rs 699/month, or Rs 559/month
+ * billed yearly (Rs 6,708). A monthly purchase lasts 30 days, a yearly one 365.
  */
 export const PLAN_PRICING: Record<
   string,
@@ -23,6 +24,10 @@ export const PLAN_PRICING: Record<
   MAX: {
     [BillingInterval.MONTHLY]: { amount: 249 * 100, days: 30 },
     [BillingInterval.YEARLY]: { amount: 199 * 12 * 100, days: 365 },
+  },
+  ROCKET: {
+    [BillingInterval.MONTHLY]: { amount: 699 * 100, days: 30 },
+    [BillingInterval.YEARLY]: { amount: 559 * 12 * 100, days: 365 },
   },
 };
 

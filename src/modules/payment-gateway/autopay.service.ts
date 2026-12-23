@@ -346,7 +346,8 @@ export class AutopayService {
       period: cycle.period,
       interval: cycle.interval,
       item: {
-        name: `Rocket Listing ${planCode} (${interval})`,
+        // Shown to the customer. ROCKET is our code for the plan sold as Ultra.
+        name: `Rocket Listing ${planCode === 'ROCKET' ? 'Ultra' : planCode} (${interval})`,
         amount,
         currency: CURRENCY,
       },
@@ -380,6 +381,7 @@ export class AutopayService {
         `${dto.planCode} (${dto.interval}) is not available for autopay`,
       );
     }
+    await this.payments.assertKeepsUltra(userId, dto.planCode);
 
     // A user who still has paid time keeps it: autopay then starts when that
     // period ends. Everyone else (new, free or lapsed) pays the first cycle
@@ -597,6 +599,36 @@ export class AutopayService {
         : { status: AutopayStatus.CANCELLED, cancelledAt: now },
     );
     return this.describe(row);
+  }
+
+  /**
+   * After buying a different plan: stops the old plan's autopay, whose next charge would pay for a plan the user has
+   * left. Never throws - the new plan is already paid for and active.
+   */
+  async stopForOtherPlan(userId: string, planCode: string): Promise<void> {
+    try {
+      const row = await this.findLive(userId);
+      if (
+        !row ||
+        row.planCode === planCode ||
+        row.status === AutopayStatus.CREATED ||
+        row.cancelRequestedAt
+      ) {
+        return;
+      }
+      // A late webhook of an older purchase must not stop the autopay of the plan they are on now.
+      const current =
+        await this.subscriptionsService.getCurrentSubscription(userId);
+      if (current?.plan?.code !== planCode) return;
+      await this.cancel(userId);
+      this.logger.log(
+        `Autopay ${row.razorpaySubscriptionId} (${row.planCode}) stopped: user moved to ${planCode}`,
+      );
+    } catch (error) {
+      this.logger.error(
+        `Could not stop the old autopay of user ${userId} after they bought ${planCode}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /**

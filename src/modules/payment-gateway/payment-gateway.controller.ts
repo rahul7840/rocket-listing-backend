@@ -56,8 +56,10 @@ export class PaymentGatewayController {
   @ApiOperation({
     summary: 'Confirm a Checkout result and activate the plan',
   })
-  verify(@CurrentUser() user: User, @Body() dto: VerifyPaymentDto) {
-    return this.payments.verifyPayment(user.userId, dto);
+  async verify(@CurrentUser() user: User, @Body() dto: VerifyPaymentDto) {
+    const result = await this.payments.verifyPayment(user.userId, dto);
+    await this.autopay.stopForOtherPlan(user.userId, result.planCode);
+    return result;
   }
 
   @Get('payments/me')

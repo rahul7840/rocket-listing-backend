@@ -1,6 +1,7 @@
 import {
   BadGatewayException,
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -21,6 +22,7 @@ import {
   PaymentStatus,
 } from './models/payment.model';
 import { CURRENCY, PLAN_PRICING } from './plan-pricing';
+import { PlanCode } from '../plans/models/plan.model';
 
 const RAZORPAY_API = 'https://api.razorpay.com/v1';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -66,6 +68,7 @@ export class PaymentsService {
         `${dto.planCode} (${dto.interval}) is not available for purchase`,
       );
     }
+    await this.assertKeepsUltra(userId, dto.planCode);
 
     const paymentId = randomUUID();
     const res = await fetch(`${RAZORPAY_API}/orders`, {
@@ -107,6 +110,29 @@ export class PaymentsService {
       planCode: dto.planCode,
       interval: dto.interval,
     };
+  }
+
+  /**
+   * Ultra is the top plan and a team can depend on it, so nothing may be sold that would replace it: not Pro or Max,
+   * and not a fixed period on top of an Ultra that was given without an end date.
+   */
+  async assertKeepsUltra(userId: string, planCode: string): Promise<void> {
+    const current =
+      await this.subscriptionsService.getCurrentSubscription(userId);
+    if (current?.plan?.code !== PlanCode.ROCKET) return;
+    if (planCode !== (PlanCode.ROCKET as string)) {
+      throw new ConflictException({
+        code: 'ON_ULTRA',
+        message:
+          'You are on Ultra, which already includes this plan. You can change plans when Ultra ends.',
+      });
+    }
+    if (!current.currentPeriodEnd) {
+      throw new ConflictException({
+        code: 'ULTRA_HAS_NO_END',
+        message: 'Your Ultra plan has no end date, so there is nothing to renew.',
+      });
+    }
   }
 
   /**
@@ -185,6 +211,25 @@ export class PaymentsService {
           current?.plan?.code === payment.planCode &&
           !!current.currentPeriodEnd &&
           current.currentPeriodEnd.getTime() > now.getTime();
+
+        // Only an older plan's autopay gets here (checkout refuses it, see assertKeepsUltra).
+        if (
+          current?.plan?.code === PlanCode.ROCKET &&
+          payment.planCode !== (PlanCode.ROCKET as string)
+        ) {
+          this.logger.error(
+            `Payment ${razorpayPaymentId} for ${payment.planCode} came in while user ${payment.userId} is on Ultra. Ultra was kept; refund this payment and stop its autopay.`,
+          );
+          return payment.update(
+            {
+              status: PaymentStatus.PAID,
+              razorpayPaymentId,
+              paidAt: now,
+              fulfilledAt: now,
+            },
+            { transaction },
+          );
+        }
 
         // Renewing the same plan stacks the new period onto the remaining
         // time; anything else (first purchase, upgrade, lapsed) starts now.
