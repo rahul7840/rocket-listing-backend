@@ -28,6 +28,7 @@ import { ListingScoreModule } from './modules/listing-score/listing-score.module
 import { AxtonModule } from './modules/axton/axton.module';
 import { CrossSellModule } from './modules/cross-sell/cross-sell.module';
 import { TeamsModule } from './modules/teams/teams.module';
+import { SalesModule } from './modules/sales/sales.module';
 
 @Module({
   imports: [
@@ -60,6 +61,7 @@ import { TeamsModule } from './modules/teams/teams.module';
     AxtonModule,
     CrossSellModule,
     TeamsModule,
+    SalesModule,
   ],
   controllers: [AppController],
   providers: [AppService],
