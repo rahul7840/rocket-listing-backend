@@ -1,5 +1,6 @@
 import { LISTING_FEATURE } from '../listings/listing.constants';
 import {
+  KEYWORD_RESEARCH_FEATURE,
   LISTING_IMAGES_FEATURE,
   LISTING_PRICE_FEATURE,
   LISTING_REPORT_FEATURE,
@@ -30,4 +31,5 @@ export const TEAM_ACTIVITY_FEATURES: Record<string, string> = {
   [LISTING_PRICE_FEATURE]: 'estimates',
   [LISTING_REPORT_FEATURE]: 'reports',
   [LISTING_SUPPLIER_FEATURE]: 'suppliers',
+  [KEYWORD_RESEARCH_FEATURE]: 'keywords',
 };

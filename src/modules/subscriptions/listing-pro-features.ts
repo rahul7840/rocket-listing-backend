@@ -15,3 +15,8 @@ export const LISTING_SUPPLIER_FEATURE = 'supplier_detail.show';
  * the same listing again that month is free): Pro 20, Max and Rocket unlimited, Free no row (denied).
  */
 export const LISTING_SCORE_FEATURE = 'listing.score';
+/**
+ * Keyword research in the extension. A monthly limit counted per search (the same search again within a day is free):
+ * Max and Rocket 100, Free and Pro no row (denied).
+ */
+export const KEYWORD_RESEARCH_FEATURE = 'keyword.research';

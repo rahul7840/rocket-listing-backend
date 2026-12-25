@@ -85,6 +85,55 @@ export class UsageService {
     return rows[0].usageCount;
   }
 
+  /**
+   * Takes one unit only while the count is under `limit`, in a single statement: requests sent at the same moment can
+   * never go past it, which checking first and counting later allows. Returns the new count, or null when none is left.
+   */
+  async takeUnderLimit(
+    userId: string,
+    featureKey: string,
+    periodType: UsagePeriodType,
+    periodKey: string,
+    limit: number,
+  ): Promise<number | null> {
+    if (limit < 1) return null;
+    const rows = await this.usageCounterModel.sequelize!.query<{
+      usageCount: number;
+    }>(
+      `INSERT INTO usage_counters
+         ("usageCounterId", "userId", "featureKey", "periodType", "periodKey", "usageCount", "createdAt", "updatedAt")
+       VALUES
+         (gen_random_uuid(), :userId, :featureKey, :periodType, :periodKey, 1, now(), now())
+       ON CONFLICT ("userId", "featureKey", "periodType", "periodKey")
+       DO UPDATE SET
+         "usageCount" = usage_counters."usageCount" + 1,
+         "updatedAt" = now()
+       WHERE usage_counters."usageCount" < :limit
+       RETURNING "usageCount";`,
+      {
+        replacements: { userId, featureKey, periodType, periodKey, limit },
+        type: QueryTypes.SELECT,
+      },
+    );
+    return rows[0]?.usageCount ?? null;
+  }
+
+  /** Gives back one unit taken with takeUnderLimit, when the work it was taken for failed. Never below zero. */
+  async giveBack(
+    userId: string,
+    featureKey: string,
+    periodType: UsagePeriodType,
+    periodKey: string,
+  ): Promise<void> {
+    await this.usageCounterModel.sequelize!.query(
+      `UPDATE usage_counters
+          SET "usageCount" = GREATEST("usageCount" - 1, 0), "updatedAt" = now()
+        WHERE "userId" = :userId AND "featureKey" = :featureKey
+          AND "periodType" = :periodType AND "periodKey" = :periodKey`,
+      { replacements: { userId, featureKey, periodType, periodKey } },
+    );
+  }
+
   /** Whether the user is still under `limit` for a (user, feature, period). `null` limit means unlimited. */
   async checkUsage(
     userId: string,

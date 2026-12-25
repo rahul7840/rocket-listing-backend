@@ -3,6 +3,8 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ListingGeneratorService } from './listing-generator.service';
 import { GenerateListingDto } from './dto/generate-listing.dto';
 import { ListingFieldsResponse } from './dto/listing-fields.response';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { User } from '../users/models/user.model';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
 @ApiTags('Listing Generator')
@@ -21,7 +23,10 @@ export class ListingGeneratorController {
       'Generate listing fields (product name, description, SKUs) from a recording',
   })
   @ApiResponse({ status: 201, type: ListingFieldsResponse })
-  generate(@Body() dto: GenerateListingDto): Promise<ListingFieldsResponse> {
-    return this.listingGeneratorService.generate(dto);
+  generate(
+    @Body() dto: GenerateListingDto,
+    @CurrentUser() user: User,
+  ): Promise<ListingFieldsResponse> {
+    return this.listingGeneratorService.generate(user.userId, dto);
   }
 }

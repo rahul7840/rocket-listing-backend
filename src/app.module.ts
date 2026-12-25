@@ -29,6 +29,7 @@ import { AxtonModule } from './modules/axton/axton.module';
 import { CrossSellModule } from './modules/cross-sell/cross-sell.module';
 import { TeamsModule } from './modules/teams/teams.module';
 import { SalesModule } from './modules/sales/sales.module';
+import { KeywordResearchModule } from './modules/keyword-research/keyword-research.module';
 
 @Module({
   imports: [
@@ -62,6 +63,7 @@ import { SalesModule } from './modules/sales/sales.module';
     CrossSellModule,
     TeamsModule,
     SalesModule,
+    KeywordResearchModule,
   ],
   controllers: [AppController],
   providers: [AppService],

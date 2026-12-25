@@ -100,19 +100,23 @@ describe('SellerInsightsService', () => {
       tip: 'Lead with the capacity.',
     });
     const service = new SellerInsightsService({ generateJson } as never);
-    const first = await service.generate(facts);
-    const second = await service.generate(facts);
+    const first = await service.generate('u1', facts);
+    const second = await service.generate('u1', facts);
     expect(first?.keywords).toEqual(['power bank', 'fast charging power bank']);
     expect(second).toEqual(first);
     expect(generateJson).toHaveBeenCalledTimes(1);
-    expect(generateJson.mock.calls[0][2]).toMatchObject({ temperature: 0.4 });
+    expect(generateJson.mock.calls[0][2]).toEqual({
+      userId: 'u1',
+      feature: 'product_report',
+    });
+    expect(generateJson.mock.calls[0][3]).toMatchObject({ temperature: 0.4 });
   });
 
   it('gives no insights, and does not throw, when the model fails or answers with nothing usable', async () => {
     const failing = new SellerInsightsService({
       generateJson: jest.fn().mockRejectedValue(new Error('503')),
     } as never);
-    await expect(failing.generate(facts)).resolves.toBeUndefined();
+    await expect(failing.generate('u1', facts)).resolves.toBeUndefined();
 
     const empty = new SellerInsightsService({
       generateJson: jest
@@ -120,7 +124,7 @@ describe('SellerInsightsService', () => {
         .mockResolvedValue({ keywords: [], takeaways: [], tip: '' }),
     } as never);
     await expect(
-      empty.generate({ ...facts, title: 'Other' }),
+      empty.generate('u1', { ...facts, title: 'Other' }),
     ).resolves.toBeUndefined();
   });
 });

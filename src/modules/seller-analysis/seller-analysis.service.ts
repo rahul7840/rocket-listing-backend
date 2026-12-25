@@ -67,6 +67,7 @@ export class SellerAnalysisService {
   ) {}
 
   async generate(
+    userId: string,
     catalog: Record<string, unknown>,
     returnRate?: number,
   ): Promise<AnalysisPdf> {
@@ -81,7 +82,10 @@ export class SellerAnalysisService {
     ]);
     const model = buildReport(kept, path, new Date(), returnRate);
     // The model call comes after the category is known (it uses the path) and never blocks the report: no answer, no section.
-    model.insights = await this.insights.generate(insightFacts(model, kept));
+    model.insights = await this.insights.generate(
+      userId,
+      insightFacts(model, kept),
+    );
     const pdf = await renderReportPdf(model, { image });
     return {
       pdf,

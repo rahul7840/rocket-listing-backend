@@ -50,7 +50,10 @@ export class AdminUsersController {
    */
   @Get('signups')
   async signups(@Query('days') daysParam?: string) {
-    const days = Math.min(Math.max(Math.trunc(Number(daysParam)) || 30, 7), 365);
+    const days = Math.min(
+      Math.max(Math.trunc(Number(daysParam)) || 30, 7),
+      365,
+    );
     const sequelize = this.userModel.sequelize!;
     const [rows, [window]] = await Promise.all([
       sequelize.query<{ date: string; count: string; total: string }>(
@@ -146,8 +149,12 @@ export class AdminUsersController {
         recordings: string;
         productCosts: string;
         meeshoPayouts: string;
+        aiTokens: string;
+        aiCostMicros: string;
       }>(
         `SELECT
+           (SELECT "aiTokensUsed" FROM users WHERE "userId" = :userId) AS "aiTokens",
+           (SELECT "aiCostMicros" FROM users WHERE "userId" = :userId) AS "aiCostMicros",
            (SELECT COUNT(*) FROM templates WHERE "userId" = :userId) AS templates,
            (SELECT COUNT(*) FROM recordings WHERE "userId" = :userId) AS recordings,
            (SELECT COUNT(*) FROM config.product_costs WHERE "userId" = :userId) AS "productCosts",
@@ -329,6 +336,10 @@ export class AdminUsersController {
         recordings: Number(counts?.recordings ?? 0),
         productCosts: Number(counts?.productCosts ?? 0),
         meeshoPayouts: Number(counts?.meeshoPayouts ?? 0),
+      },
+      ai: {
+        tokens: Number(counts?.aiTokens ?? 0),
+        costMicros: Number(counts?.aiCostMicros ?? 0),
       },
       usage,
       sync: {

@@ -32,7 +32,7 @@ describe('ListingGeneratorService', () => {
       variants: [{ label: 'Black' }],
     });
 
-    const result = await service().generate(dto);
+    const result = await service().generate('u1', dto);
 
     expect(result.variants).toHaveLength(1);
     // "WIRELE" (first 6 alnum chars of the product name) - "BLAC" (variant) - 4-char code
@@ -43,7 +43,7 @@ describe('ListingGeneratorService', () => {
     const labels = Array.from({ length: 50 }, (_, i) => `Variant ${i + 1}`);
     const dto = makeDto({ variants: labels.map((label) => ({ label })) });
 
-    const result = await service().generate(dto);
+    const result = await service().generate('u1', dto);
 
     const skus = result.variants.map((v) => v.sku);
     expect(skus).toHaveLength(50);
@@ -56,7 +56,7 @@ describe('ListingGeneratorService', () => {
       variants: [{}, {}, {}],
     });
 
-    const result = await service().generate(dto);
+    const result = await service().generate('u1', dto);
 
     const skus = result.variants.map((v) => v.sku);
     expect(new Set(skus).size).toBe(3);
@@ -69,7 +69,7 @@ describe('ListingGeneratorService', () => {
       .fn()
       .mockResolvedValue({ ...GEMINI_RESPONSE, sku: 'RANDOM-UNRELATED-CODE' });
 
-    const result = await service(generateJson).generate(dto);
+    const result = await service(generateJson).generate('u1', dto);
 
     expect(result.variants[0].sku).not.toContain('RANDOM-UNRELATED-CODE');
     expect(result.variants[0].sku).toMatch(/^WIRELE-BLAC-[A-Z0-9]{4}$/);
@@ -85,7 +85,7 @@ describe('ListingGeneratorService', () => {
       .fn()
       .mockResolvedValue({ productName: '', description: '' });
 
-    const result = await service(generateJson).generate(dto);
+    const result = await service(generateJson).generate('u1', dto);
 
     expect(result.productName).toBe('Wireless Mouse');
     expect(result.description).toBe('Old description');
@@ -100,7 +100,7 @@ describe('ListingGeneratorService', () => {
     });
     const generateJson = jest.fn().mockResolvedValue(GEMINI_RESPONSE);
 
-    await service(generateJson).generate(dto);
+    await service(generateJson).generate('u1', dto);
 
     const prompt = generateJson.mock.calls[0][0] as string;
     expect(prompt).toContain('Color: Maroon; Fabric: Cotton');
@@ -108,7 +108,7 @@ describe('ListingGeneratorService', () => {
 
   it('still works with no details (older extension versions)', async () => {
     const generateJson = jest.fn().mockResolvedValue(GEMINI_RESPONSE);
-    await service(generateJson).generate(makeDto());
+    await service(generateJson).generate('u1', makeDto());
     expect(generateJson.mock.calls[0][0] as string).not.toContain(
       'Product details already filled',
     );

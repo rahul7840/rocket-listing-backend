@@ -165,17 +165,25 @@ export class SellerInsightsService {
   constructor(private readonly gemini: GeminiClient) {}
 
   /** Never throws: no insights (model down, no key, bad output) simply means the report goes out without that section. */
-  async generate(facts: InsightFacts): Promise<ListingInsights | undefined> {
+  async generate(
+    userId: string,
+    facts: InsightFacts,
+  ): Promise<ListingInsights | undefined> {
     const key = `${facts.title}|${facts.categoryPath.join('>')}|${facts.price ?? ''}|${facts.ratingCount ?? ''}|${facts.slug ?? ''}|${facts.description?.length ?? 0}`;
     const hit = this.cache.get(key);
     if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
 
     try {
       const raw = await Promise.race([
-        this.gemini.generateJson<unknown>(buildPrompt(facts), SCHEMA, {
-          temperature: 0.4,
-          maxOutputTokens: 1024,
-        }),
+        this.gemini.generateJson<unknown>(
+          buildPrompt(facts),
+          SCHEMA,
+          { userId, feature: 'product_report' },
+          {
+            temperature: 0.4,
+            maxOutputTokens: 1024,
+          },
+        ),
         new Promise<never>((_, reject) =>
           setTimeout(
             () => reject(new Error('insights timed out')),

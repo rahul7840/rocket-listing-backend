@@ -46,7 +46,7 @@ describe('SellerAnalysisService', () => {
       return Promise.resolve(new Response('not an image', { status: 404 }));
     }) as unknown as typeof fetch;
 
-    const { pdf, filename } = await service.generate(catalog);
+    const { pdf, filename } = await service.generate('u1', catalog);
 
     expect(filename).toBe(
       'portronics-luxcell-b12-power-bank-rocket-listing-analysis.pdf',
@@ -57,6 +57,7 @@ describe('SellerAnalysisService', () => {
     ).toBe(1);
     expect(pathFor).toHaveBeenCalledWith(5012, 'Power Banks');
     expect(generateInsights).toHaveBeenCalledWith(
+      'u1',
       expect.objectContaining({
         title: 'Portronics Luxcell B12 Power Bank',
         categoryPath: [
@@ -78,13 +79,14 @@ describe('SellerAnalysisService', () => {
     generateInsights.mockResolvedValue(undefined);
     global.fetch = jest.fn() as unknown as typeof fetch;
 
-    await service.generate({
+    await service.generate('u1', {
       ...catalog,
       slug: 'portronics-luxcell-b12',
       description: 'Slim 10000 mAh power bank',
       full_details: 'Capacity: 10000 mAh',
     });
     expect(generateInsights).toHaveBeenCalledWith(
+      'u1',
       expect.objectContaining({
         subSubCategory: 'Power Banks',
         slug: 'portronics-luxcell-b12',
@@ -93,7 +95,7 @@ describe('SellerAnalysisService', () => {
       }),
     );
 
-    const { pdf, filename } = await service.generate({});
+    const { pdf, filename } = await service.generate('u1', {});
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
     expect(filename).toBe('product-rocket-listing-analysis.pdf');
   });
@@ -104,12 +106,15 @@ describe('SellerAnalysisService', () => {
     global.fetch = jest.fn(() =>
       Promise.reject(new Error('offline')),
     ) as unknown as typeof fetch;
-    const { pdf } = await service.generate(catalog);
+    const { pdf } = await service.generate('u1', catalog);
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
 
     const fetchSpy = jest.fn();
     global.fetch = fetchSpy as unknown as typeof fetch;
-    await service.generate({ ...catalog, image: 'https://evil.com/a.jpg' });
+    await service.generate('u1', {
+      ...catalog,
+      image: 'https://evil.com/a.jpg',
+    });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

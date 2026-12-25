@@ -23,6 +23,7 @@ import {
 } from '../teams/team.constants';
 import { TeamMember } from '../teams/models/team-member.model';
 import { EntitlementReason, EntitlementResult } from './entitlement.types';
+import { SubscriptionDeniedException } from './exceptions/subscription-denied.exception';
 
 export interface AssignPlanOptions {
   /** Optional billing/period window for the new subscription; omit for an open-ended assignment (e.g. Free, or an admin grant with no expiry). */
@@ -486,6 +487,62 @@ export class SubscriptionsService {
       periodType,
       periodKey,
     );
+  }
+
+  /**
+   * Takes one use of a LIMIT feature BEFORE paid work starts, so requests sent together cannot pass the limit. Throws
+   * SubscriptionDeniedException (403) when the plan does not have the feature or none is left. Call `giveBack` when
+   * the work fails and `done` when it succeeds.
+   */
+  async takeUse(
+    userId: string,
+    featureKey: string,
+  ): Promise<{
+    standing: EntitlementResult;
+    done: () => Promise<void>;
+    giveBack: () => Promise<void>;
+  }> {
+    const standing = await this.checkLimit(userId, featureKey);
+    if (!standing.allowed) throw new SubscriptionDeniedException(standing);
+    const done = () => this.tallyTeamActivity(userId, featureKey);
+    // Unlimited: nothing to count against.
+    if (standing.limit === null) {
+      return { standing, done, giveBack: () => Promise.resolve() };
+    }
+
+    // A limit saved without a period would never be counted, so it is one total.
+    const periodType = standing.period
+      ? this.toUsagePeriodType(standing.period)
+      : UsagePeriodType.LIFETIME;
+    const periodKey = this.usageService.currentPeriodKey(periodType);
+    const used = await this.usageService.takeUnderLimit(
+      userId,
+      featureKey,
+      periodType,
+      periodKey,
+      standing.limit,
+    );
+    if (used === null) {
+      throw new SubscriptionDeniedException({
+        ...standing,
+        allowed: false,
+        reason: EntitlementReason.LIMIT_REACHED,
+        used: standing.limit,
+        remaining: 0,
+      });
+    }
+    return {
+      standing: {
+        ...standing,
+        used,
+        remaining: Math.max(standing.limit - used, 0),
+      },
+      // A daily limit is already counted per day.
+      done:
+        periodType === UsagePeriodType.DAILY ? () => Promise.resolve() : done,
+      giveBack: () =>
+        this.usageService.giveBack(userId, featureKey, periodType, periodKey),
+    };
   }
 
   /** Counts a team member's work per day, for their team's owner. Never fails the member's own action. */

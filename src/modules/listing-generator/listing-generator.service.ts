@@ -30,11 +30,14 @@ export class ListingGeneratorService {
 
   constructor(private readonly gemini: GeminiClient) {}
 
-  async generate(dto: GenerateListingDto): Promise<ListingFieldsResponse> {
+  async generate(
+    userId: string,
+    dto: GenerateListingDto,
+  ): Promise<ListingFieldsResponse> {
     const prompt = this.buildPrompt(dto);
     const raw = await this.gemini.generateJson<
       Pick<ListingFieldsResponse, 'productName' | 'description'>
-    >(prompt, RESPONSE_SCHEMA);
+    >(prompt, RESPONSE_SCHEMA, { userId, feature: 'listing_fill' });
     return this.normalize(raw, dto);
   }
 
