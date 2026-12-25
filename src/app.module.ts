@@ -30,6 +30,7 @@ import { CrossSellModule } from './modules/cross-sell/cross-sell.module';
 import { TeamsModule } from './modules/teams/teams.module';
 import { SalesModule } from './modules/sales/sales.module';
 import { KeywordResearchModule } from './modules/keyword-research/keyword-research.module';
+import { WebsiteLeadsModule } from './modules/website-leads/website-leads.module';
 
 @Module({
   imports: [
@@ -64,6 +65,7 @@ import { KeywordResearchModule } from './modules/keyword-research/keyword-resear
     TeamsModule,
     SalesModule,
     KeywordResearchModule,
+    WebsiteLeadsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
